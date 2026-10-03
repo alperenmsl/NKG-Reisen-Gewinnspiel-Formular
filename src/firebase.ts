@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app'
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check'
 import { getFirestore } from 'firebase/firestore'
 import { getAnalytics, isSupported } from 'firebase/analytics'
 
@@ -13,6 +14,20 @@ const firebaseConfig = {
 }
 
 export const app = initializeApp(firebaseConfig)
+
+// Lokal (npm run dev): Debug-Token statt reCAPTCHA
+if (import.meta.env.DEV) {
+  ;(self as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true
+}
+
+const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY
+if (siteKey) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaV3Provider(siteKey),
+    isTokenAutoRefreshEnabled: true
+  })
+}
+
 export const db = getFirestore(app)
 
 export const analytics = isSupported()

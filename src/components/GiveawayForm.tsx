@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import './GiveawayForm.css'
 import { FaCheck } from 'react-icons/fa6'
 import { addDoc, collection } from 'firebase/firestore'
@@ -27,6 +27,9 @@ const GiveawayForm = () => {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [submitError, setSubmitError] = useState<string>('')
+
+  const startedAt = useRef(Date.now())
+  const honeypotRef = useRef<HTMLInputElement>(null)
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {}
@@ -94,6 +97,17 @@ const GiveawayForm = () => {
     e.preventDefault()
     setSubmitError('')
 
+    // Bot-Schutz: Honeypot ausgefüllt -> still "Erfolg" vortäuschen, nichts speichern
+if (honeypotRef.current?.value) {
+  setIsSubmitted(true)
+  return
+}
+// Zu schnell abgeschickt (unter 3 Sekunden)
+if (Date.now() - startedAt.current < 3000) {
+  setSubmitError('Bitte einen Moment warten und erneut absenden.')
+  return
+}
+
     if (!validateForm()) return
 
     setIsSubmitting(true)
@@ -124,6 +138,7 @@ const GiveawayForm = () => {
   }
 
   const handleReset = () => {
+    startedAt.current = Date.now()
     setFormData({
       vorname: '',
       nachname: '',
@@ -178,6 +193,20 @@ const GiveawayForm = () => {
         <p>Füllen Sie das Formular aus und nehmen Sie am Gewinnspiel teil!</p>
       </div>
       <form onSubmit={handleSubmit} className="giveaway-form">
+        <div
+  style={{ position: 'absolute', left: '-9999px', height: 0, overflow: 'hidden' }}
+  aria-hidden="true"
+>
+  <label htmlFor="website">Website</label>
+  <input
+    ref={honeypotRef}
+    type="text"
+    id="website"
+    name="website"
+    tabIndex={-1}
+    autoComplete="off"
+  />
+</div>
         <div className="form-group">
           <label htmlFor="vorname">Vorname *</label>
           <input
@@ -187,6 +216,7 @@ const GiveawayForm = () => {
             value={formData.vorname}
             onChange={handleChange}
             placeholder="Ihr Vorname"
+            maxLength={80}
             className={errors.vorname ? 'input-error' : ''}
           />
           {errors.vorname && <span className="error-message">{errors.vorname}</span>}
@@ -201,6 +231,7 @@ const GiveawayForm = () => {
             value={formData.nachname}
             onChange={handleChange}
             placeholder="Ihr Nachname"
+            maxLength={80}
             className={errors.nachname ? 'input-error' : ''}
           />
           {errors.nachname && <span className="error-message">{errors.nachname}</span>}
@@ -215,6 +246,7 @@ const GiveawayForm = () => {
             value={formData.email}
             onChange={handleChange}
             placeholder="ihre@email.de"
+            maxLength={120}
             className={errors.email ? 'input-error' : ''}
           />
           {errors.email && <span className="error-message">{errors.email}</span>}
@@ -229,6 +261,7 @@ const GiveawayForm = () => {
             value={formData.telefon}
             onChange={handleChange}
             placeholder="+49 123 4567890"
+            maxLength={30}
             pattern="[0-9+\s-]*"
             inputMode="tel"
           />
@@ -243,6 +276,7 @@ const GiveawayForm = () => {
             value={formData.zielort}
             onChange={handleChange}
             placeholder="Ziel Ort dieser Reise"
+            maxLength={100}
             className={errors.zielort ? 'input-error' : ''}
           />
           {errors.zielort && <span className="error-message">{errors.zielort}</span>}

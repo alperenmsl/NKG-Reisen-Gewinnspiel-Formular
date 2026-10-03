@@ -10,7 +10,7 @@ function App() {
       <header className="header">
         <div className="logo">
         {/* Logo aus public/ */}
-        <img src="/Logo.png" alt="NKG Reisen Logo" className="logo-image" />
+        <img src="public/logo.png" alt="NKG Reisen Logo" className="logo-image" />
         </div>
       </header>
       
