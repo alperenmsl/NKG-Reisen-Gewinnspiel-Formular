@@ -1,120 +1,116 @@
-import { useState, useRef } from 'react'
-import './GiveawayForm.css'
-import { FaCheck } from 'react-icons/fa6'
-import { addDoc, collection } from 'firebase/firestore'
-import { db } from '../firebase'
+import { useState, useRef } from "react";
+import "./GiveawayForm.css";
+import { FaCheck } from "react-icons/fa6";
+import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase";
 
 interface FormData {
-  vorname: string
-  nachname: string
-  email: string
-  telefon: string
-  zielort: string
-  zustimmung: boolean
+  vorname: string;
+  nachname: string;
+  email: string;
+  telefon: string;
+  zielort: string;
+  zustimmung: boolean;
 }
 
 const GiveawayForm = () => {
   const [formData, setFormData] = useState<FormData>({
-    vorname: '',
-    nachname: '',
-    email: '',
-    telefon: '',
-    zielort: '',
-    zustimmung: false
-  })
+    vorname: "",
+    nachname: "",
+    email: "",
+    telefon: "",
+    zielort: "",
+    zustimmung: false,
+  });
 
-  const [isSubmitted, setIsSubmitted] = useState(false)
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [errors, setErrors] = useState<Record<string, string>>({})
-  const [submitError, setSubmitError] = useState<string>('')
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string>("");
 
-  const startedAt = useRef(Date.now())
-  const honeypotRef = useRef<HTMLInputElement>(null)
+  const startedAt = useRef(Date.now());
+  const honeypotRef = useRef<HTMLInputElement>(null);
 
   const validateForm = () => {
-    const newErrors: Record<string, string> = {}
+    const newErrors: Record<string, string> = {};
 
     if (!formData.vorname.trim()) {
-      newErrors.vorname = 'Vorname ist erforderlich'
+      newErrors.vorname = "Vorname ist erforderlich";
     }
 
     if (!formData.nachname.trim()) {
-      newErrors.nachname = 'Nachname ist erforderlich'
+      newErrors.nachname = "Nachname ist erforderlich";
     }
 
     if (!formData.email.trim()) {
-      newErrors.email = 'E-Mail ist erforderlich'
+      newErrors.email = "E-Mail ist erforderlich";
     } else if (!/\S+@\S+\.\S+/.test(formData.email)) {
-      newErrors.email = 'E-Mail ist ungültig'
+      newErrors.email = "E-Mail ist ungültig";
     }
 
     if (!formData.zielort.trim()) {
-      newErrors.zielort = 'Reise Ort/Ziel Ort ist erforderlich'
+      newErrors.zielort = "Reise Ort/Ziel Ort ist erforderlich";
     }
 
     if (!formData.zustimmung) {
-      newErrors.zustimmung = 'Sie müssen den AGB und Datenschutz zustimmen'
+      newErrors.zustimmung = "Sie müssen den AGB und Datenschutz zustimmen";
     }
 
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
-  }
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
 
-  const formatTimestamp = () => {
-    const now = new Date()
-    const pad = (n: number) => n.toString().padStart(2, '0')
-    return `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`
-  }
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
+  ) => {
+    const { name, value, type } = e.target;
+    const checked = "checked" in e.target ? e.target.checked : false;
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value, type } = e.target
-    const checked = 'checked' in e.target ? e.target.checked : false
-    
-    let processedValue = value
-    if (name === 'telefon') {
+    let processedValue = value;
+    if (name === "telefon") {
       // Erlaube nur Zahlen, +, Leerzeichen und Bindestriche
-      processedValue = value.replace(/[^\d+\s-]/g, '')
-    } else if (name === 'zielort') {
+      processedValue = value.replace(/[^\d+\s-]/g, "");
+    } else if (name === "zielort") {
       // KEINE Zahlen erlauben! Nur Buchstaben, Leerzeichen, Bindestriche, Punkte
-      processedValue = value.replace(/[\d]/g, '')
+      processedValue = value.replace(/[\d]/g, "");
     }
-    
-    setFormData(prev => ({
+
+    setFormData((prev) => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : processedValue
-    }))
+      [name]: type === "checkbox" ? checked : processedValue,
+    }));
 
     if (errors[name]) {
-      setErrors(prev => {
-        const newErrors = { ...prev }
-        delete newErrors[name]
-        return newErrors
-      })
+      setErrors((prev) => {
+        const newErrors = { ...prev };
+        delete newErrors[name];
+        return newErrors;
+      });
     }
-  }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setSubmitError('')
+    e.preventDefault();
+    setSubmitError("");
 
     // Bot-Schutz: Honeypot ausgefüllt -> still "Erfolg" vortäuschen, nichts speichern
-if (honeypotRef.current?.value) {
-  setIsSubmitted(true)
-  return
-}
-// Zu schnell abgeschickt (unter 3 Sekunden)
-if (Date.now() - startedAt.current < 3000) {
-  setSubmitError('Bitte einen Moment warten und erneut absenden.')
-  return
-}
+    if (honeypotRef.current?.value) {
+      setIsSubmitted(true);
+      return;
+    }
+    // Zu schnell abgeschickt (unter 3 Sekunden)
+    if (Date.now() - startedAt.current < 3000) {
+      setSubmitError("Bitte einen Moment warten und erneut absenden.");
+      return;
+    }
 
-    if (!validateForm()) return
+    if (!validateForm()) return;
 
-    setIsSubmitting(true)
+    setIsSubmitting(true);
     try {
-      const uploadsRef = collection(db, 'buses', 'WEB_PORTAL', 'uploads')
+      const uploadsRef = collection(db, "buses", "WEB_PORTAL", "uploads");
       await addDoc(uploadsRef, {
-        uploadedAt: formatTimestamp(),
+        uploadedAt: serverTimestamp(),
         teilnehmer: [
           {
             vorname: formData.vorname.trim(),
@@ -122,35 +118,35 @@ if (Date.now() - startedAt.current < 3000) {
             email: formData.email.trim(),
             telefon: formData.telefon.trim(),
             reiseziel: formData.zielort.trim(),
-            zustimmung: formData.zustimmung
-          }
-        ]
-      })
-      setIsSubmitting(false)
-      setIsSubmitted(true)
+            zustimmung: formData.zustimmung,
+          },
+        ],
+      });
+      setIsSubmitting(false);
+      setIsSubmitted(true);
     } catch (err) {
-      console.error('Firestore Upload fehlgeschlagen:', err)
-      setIsSubmitting(false)
+      console.error("Firestore Upload fehlgeschlagen:", err);
+      setIsSubmitting(false);
       setSubmitError(
-        'Speichern fehlgeschlagen. Bitte überprüfe deine Internetverbindung und versuche es erneut.'
-      )
+        "Speichern fehlgeschlagen. Bitte überprüfe deine Internetverbindung und versuche es erneut.",
+      );
     }
-  }
+  };
 
   const handleReset = () => {
-    startedAt.current = Date.now()
+    startedAt.current = Date.now();
     setFormData({
-      vorname: '',
-      nachname: '',
-      email: '',
-      telefon: '',
-      zielort: '',
-      zustimmung: false
-    })
-    setErrors({})
-    setSubmitError('')
-    setIsSubmitted(false)
-  }
+      vorname: "",
+      nachname: "",
+      email: "",
+      telefon: "",
+      zielort: "",
+      zustimmung: false,
+    });
+    setErrors({});
+    setSubmitError("");
+    setIsSubmitted(false);
+  };
 
   if (isSubmitting) {
     return (
@@ -164,7 +160,7 @@ if (Date.now() - startedAt.current < 3000) {
           <h2>Teilnahme wird gespeichert...</h2>
         </div>
       </div>
-    )
+    );
   }
 
   if (isSubmitted) {
@@ -183,7 +179,7 @@ if (Date.now() - startedAt.current < 3000) {
           </button>
         </div>
       </div>
-    )
+    );
   }
 
   return (
@@ -194,19 +190,24 @@ if (Date.now() - startedAt.current < 3000) {
       </div>
       <form onSubmit={handleSubmit} className="giveaway-form">
         <div
-  style={{ position: 'absolute', left: '-9999px', height: 0, overflow: 'hidden' }}
-  aria-hidden="true"
->
-  <label htmlFor="website">Website</label>
-  <input
-    ref={honeypotRef}
-    type="text"
-    id="website"
-    name="website"
-    tabIndex={-1}
-    autoComplete="off"
-  />
-</div>
+          style={{
+            position: "absolute",
+            left: "-9999px",
+            height: 0,
+            overflow: "hidden",
+          }}
+          aria-hidden="true"
+        >
+          <label htmlFor="website">Website</label>
+          <input
+            ref={honeypotRef}
+            type="text"
+            id="website"
+            name="website"
+            tabIndex={-1}
+            autoComplete="off"
+          />
+        </div>
         <div className="form-group">
           <label htmlFor="vorname">Vorname *</label>
           <input
@@ -217,9 +218,11 @@ if (Date.now() - startedAt.current < 3000) {
             onChange={handleChange}
             placeholder="Ihr Vorname"
             maxLength={80}
-            className={errors.vorname ? 'input-error' : ''}
+            className={errors.vorname ? "input-error" : ""}
           />
-          {errors.vorname && <span className="error-message">{errors.vorname}</span>}
+          {errors.vorname && (
+            <span className="error-message">{errors.vorname}</span>
+          )}
         </div>
 
         <div className="form-group">
@@ -232,9 +235,11 @@ if (Date.now() - startedAt.current < 3000) {
             onChange={handleChange}
             placeholder="Ihr Nachname"
             maxLength={80}
-            className={errors.nachname ? 'input-error' : ''}
+            className={errors.nachname ? "input-error" : ""}
           />
-          {errors.nachname && <span className="error-message">{errors.nachname}</span>}
+          {errors.nachname && (
+            <span className="error-message">{errors.nachname}</span>
+          )}
         </div>
 
         <div className="form-group">
@@ -247,9 +252,11 @@ if (Date.now() - startedAt.current < 3000) {
             onChange={handleChange}
             placeholder="ihre@email.de"
             maxLength={120}
-            className={errors.email ? 'input-error' : ''}
+            className={errors.email ? "input-error" : ""}
           />
-          {errors.email && <span className="error-message">{errors.email}</span>}
+          {errors.email && (
+            <span className="error-message">{errors.email}</span>
+          )}
         </div>
 
         <div className="form-group">
@@ -277,9 +284,11 @@ if (Date.now() - startedAt.current < 3000) {
             onChange={handleChange}
             placeholder="Ziel Ort dieser Reise"
             maxLength={100}
-            className={errors.zielort ? 'input-error' : ''}
+            className={errors.zielort ? "input-error" : ""}
           />
-          {errors.zielort && <span className="error-message">{errors.zielort}</span>}
+          {errors.zielort && (
+            <span className="error-message">{errors.zielort}</span>
+          )}
         </div>
 
         <div className="form-group checkbox-group">
@@ -289,26 +298,25 @@ if (Date.now() - startedAt.current < 3000) {
             name="zustimmung"
             checked={formData.zustimmung}
             onChange={handleChange}
-            className={errors.zustimmung ? 'input-error' : ''}
+            className={errors.zustimmung ? "input-error" : ""}
           />
           <label htmlFor="zustimmung">
-            Ich stimme den <span className="highlight">AGB</span> und dem <span className="highlight">Datenschutz</span> zu *
+            Ich stimme den <span className="highlight">AGB</span> und dem{" "}
+            <span className="highlight">Datenschutz</span> zu *
           </label>
         </div>
-        {errors.zustimmung && <span className="error-message">{errors.zustimmung}</span>}
+        {errors.zustimmung && (
+          <span className="error-message">{errors.zustimmung}</span>
+        )}
 
         <button type="submit" className="submit-button">
           Teilnehmen
         </button>
 
-        {submitError && (
-          <div className="form-error-banner">
-          {submitError}
-        </div>
-        )}
+        {submitError && <div className="form-error-banner">{submitError}</div>}
       </form>
     </div>
-  )
-}
+  );
+};
 
-export default GiveawayForm
+export default GiveawayForm;
