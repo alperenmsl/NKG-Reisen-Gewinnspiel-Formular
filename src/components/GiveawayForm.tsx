@@ -3,6 +3,7 @@ import "./GiveawayForm.css";
 import { FaCheck } from "react-icons/fa6";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
+import { useActiveGiveaway } from "../useActiveGiveaway";
 
 interface FormData {
   vorname: string;
@@ -30,6 +31,7 @@ const GiveawayForm = () => {
 
   const startedAt = useRef(Date.now());
   const honeypotRef = useRef<HTMLInputElement>(null);
+  const giveawayState = useActiveGiveaway();
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
@@ -104,13 +106,26 @@ const GiveawayForm = () => {
       return;
     }
 
+    if (giveawayState.kind !== "ok") {
+      setSubmitError("Die Teilnahme ist derzeit nicht möglich.");
+      return;
+    }
+    const giveaway = giveawayState.giveaway;
+    const nowMs = Date.now();
+    if (nowMs < giveaway.start.getTime() || nowMs > giveaway.ende.getTime()) {
+      setSubmitError("Das Gewinnspiel läuft derzeit nicht.");
+      return;
+    }
+
     if (!validateForm()) return;
 
     setIsSubmitting(true);
     try {
       const uploadsRef = collection(db, "buses", "WEB_PORTAL", "uploads");
+
       await addDoc(uploadsRef, {
         uploadedAt: serverTimestamp(),
+        giveawayId: giveaway.id,
         teilnehmer: [
           {
             vorname: formData.vorname.trim(),
@@ -147,6 +162,41 @@ const GiveawayForm = () => {
     setSubmitError("");
     setIsSubmitted(false);
   };
+
+  const now = Date.now();
+  if (giveawayState.kind === "loading") {
+    return (
+      <div className="form-container">
+        <p>Lade…</p>
+      </div>
+    );
+  }
+  if (
+    giveawayState.kind !== "ok" ||
+    now > giveawayState.giveaway.ende.getTime()
+  ) {
+    return (
+      <div className="form-container">
+        <div className="form-header">
+          <h2>Gewinnspiel beendet</h2>
+          <p>Aktuell läuft kein Gewinnspiel. Vielen Dank für Ihr Interesse!</p>
+        </div>
+      </div>
+    );
+  }
+  if (now < giveawayState.giveaway.start.getTime()) {
+    return (
+      <div className="form-container">
+        <div className="form-header">
+          <h2>Bald geht es los</h2>
+          <p>
+            Das Gewinnspiel startet am{" "}
+            {giveawayState.giveaway.start.toLocaleDateString("de-AT")}.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (isSubmitting) {
     return (
