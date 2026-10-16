@@ -3,6 +3,7 @@ import "./GiveawayForm.css";
 import { FaCheck } from "react-icons/fa6";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
+import { DESTINATIONS } from "../destinations";
 import { useActiveGiveaway } from "../useActiveGiveaway";
 
 interface FormData {
@@ -330,12 +331,19 @@ const GiveawayForm = () => {
             type="text"
             id="zielort"
             name="zielort"
+            list="zielort-list"
+            autoComplete="off"
             value={formData.zielort}
             onChange={handleChange}
             placeholder="Ziel Ort dieser Reise"
             maxLength={100}
             className={errors.zielort ? "input-error" : ""}
           />
+          <datalist id="zielort-list">
+            {DESTINATIONS.map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
           {errors.zielort && (
             <span className="error-message">{errors.zielort}</span>
           )}
