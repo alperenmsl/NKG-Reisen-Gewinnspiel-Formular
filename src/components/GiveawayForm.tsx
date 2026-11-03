@@ -29,10 +29,103 @@ const GiveawayForm = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string>("");
+  const [modalContent, setModalContent] = useState<{
+    title: string;
+    text: React.ReactNode;
+  } | null>(null);
 
   const startedAt = useRef(Date.now());
   const honeypotRef = useRef<HTMLInputElement>(null);
   const giveawayState = useActiveGiveaway();
+
+  const openModal = (type: "agb" | "datenschutz") => {
+    if (type === "agb") {
+      setModalContent({
+        title: "Allgemeine Geschäftsbedingungen",
+        text: (
+          <div className="modal-text">
+            <p>
+              <strong>1. Teilnahmeberechtigung</strong>
+              <br />
+              Teilnahmeberechtigt sind natürliche Personen, die das 18.
+              Lebensjahr vollendet haben. Mitarbeiter der NKG Reisen sind von
+              der Teilnahme ausgeschlossen.
+            </p>
+            <p>
+              <strong>2. Durchführung des Gewinnspiels</strong>
+              <br />
+              Die Teilnahme erfolgt durch das vollständige Ausfüllen und
+              Absenden des Online-Formulars. Jeder Teilnehmer darf nur einmal
+              teilnehmen.
+            </p>
+            <p>
+              <strong>3. Gewinnermittlung und Benachrichtigung</strong>
+              <br />
+              Die Gewinner werden nach Abschluss des Gewinnspiels per
+              Zufallsprinzip ermittelt und per E-Mail benachrichtigt. Eine
+              Barauszahlung des Gewinns ist nicht möglich.
+            </p>
+            <p>
+              <strong>4. Vorzeitige Beendigung</strong>
+              <br />
+              NKG Reisen behält sich das Recht vor, das Gewinnspiel jederzeit
+              ohne Vorankündigung zu beenden oder zu ändern, wenn technische
+              oder rechtliche Gründe eine ordnungsgemäße Durchführung
+              verhindern.
+            </p>
+            <p>
+              <strong>5. Rechtsweg</strong>
+              <br />
+              Der Rechtsweg ist ausgeschlossen.
+            </p>
+          </div>
+        ),
+      });
+    } else {
+      setModalContent({
+        title: "Datenschutzerklärung",
+        text: (
+          <div className="modal-text">
+            <p>
+              <strong>1. Verantwortliche Stelle</strong>
+              <br />
+              Verantwortlich für die Datenverarbeitung ist NKG Reisen.
+            </p>
+            <p>
+              <strong>
+                2. Erhebung und Speicherung personenbezogener Daten
+              </strong>
+              <br />
+              Wir erheben Ihren Namen, E-Mail-Adresse, Telefonnummer und das
+              Reiseziel. Diese Daten werden ausschließlich für die Durchführung
+              und Abwicklung des Gewinnspiels verwendet.
+            </p>
+            <p>
+              <strong>3. Rechtsgrundlage</strong>
+              <br />
+              Die Verarbeitung erfolgt auf Grundlage Ihrer Einwilligung gemäß
+              Art. 6 Abs. 1 lit. a DSGVO.
+            </p>
+            <p>
+              <strong>4. Weitergabe an Dritte</strong>
+              <br />
+              Eine Weitergabe Ihrer Daten an Dritte erfolgt nicht, es sei denn,
+              dies ist zur Abwicklung des Gewinns zwingend erforderlich.
+            </p>
+            <p>
+              <strong>5. Ihre Rechte</strong>
+              <br />
+              Sie haben das Recht auf Auskunft, Berichtigung, Löschung und
+              Widerruf Ihrer Einwilligung. Kontaktieren Sie uns hierzu bitte per
+              E-Mail.
+            </p>
+          </div>
+        ),
+      });
+    }
+  };
+
+  const closeModal = () => setModalContent(null);
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
@@ -52,11 +145,11 @@ const GiveawayForm = () => {
     }
 
     if (!formData.zielort.trim()) {
-      newErrors.zielort = "Reise Ort/Ziel Ort ist erforderlich";
+      newErrors.zielort = "Ziel Ort ist erforderlich";
     }
 
     if (!formData.zustimmung) {
-      newErrors.zustimmung = "Sie müssen den AGB und Datenschutz zustimmen";
+      newErrors.zustimmung = "Sie müssen den AGB und dem Datenschutz zustimmen";
     }
 
     setErrors(newErrors);
@@ -103,7 +196,9 @@ const GiveawayForm = () => {
     }
     // Zu schnell abgeschickt (unter 3 Sekunden)
     if (Date.now() - startedAt.current < 3000) {
-      setSubmitError("Bitte einen Moment warten und erneut absenden.");
+      setSubmitError(
+        "Bitte warten Sie einen Moment und senden Sie das Formular erneut ab.",
+      );
       return;
     }
 
@@ -131,7 +226,8 @@ const GiveawayForm = () => {
           {
             vorname: formData.vorname.trim(),
             nachname: formData.nachname.trim(),
-            email: formData.email.trim(),
+            // Kleinschreibung: hilft dem Portal beim Erkennen von Dubletten
+            email: formData.email.trim().toLowerCase(),
             telefon: formData.telefon.trim(),
             reiseziel: formData.zielort.trim(),
             zustimmung: formData.zustimmung,
@@ -144,7 +240,7 @@ const GiveawayForm = () => {
       console.error("Firestore Upload fehlgeschlagen:", err);
       setIsSubmitting(false);
       setSubmitError(
-        "Speichern fehlgeschlagen. Bitte überprüfe deine Internetverbindung und versuche es erneut.",
+        "Speichern fehlgeschlagen. Bitte überprüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
       );
     }
   };
@@ -233,12 +329,42 @@ const GiveawayForm = () => {
     );
   }
 
+  // Angaben zum aktuellen Gewinnspiel (Feldnamen werden tolerant gelesen,
+  // falls dein Hook sie anders nennt, bitte hier anpassen)
+  const g = giveawayState.giveaway as unknown as Record<string, unknown>;
+  const pick = (...keys: string[]): string | undefined => {
+    for (const k of keys) {
+      const v = g[k];
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return undefined;
+  };
+  const giveawayTitle = pick("titel", "name", "title");
+  const giveawayPrize = pick("preis", "prize", "beschreibung");
+  const giveawayEnd = giveawayState.giveaway.ende.toLocaleDateString("de-AT", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+
   return (
     <div className="form-container">
       <div className="form-header">
         <h2>Gewinnspiel Teilnahme</h2>
         <p>Füllen Sie das Formular aus und nehmen Sie am Gewinnspiel teil!</p>
       </div>
+
+      <div className="giveaway-info">
+        <span className="giveaway-info-label">Zu gewinnen</span>
+        {giveawayTitle && (
+          <strong className="giveaway-info-title">{giveawayTitle}</strong>
+        )}
+        {giveawayPrize && (
+          <p className="giveaway-info-prize">{giveawayPrize}</p>
+        )}
+        <p className="giveaway-info-end">Teilnahme bis {giveawayEnd}</p>
+      </div>
+
       <form onSubmit={handleSubmit} className="giveaway-form">
         <div
           style={{
@@ -269,6 +395,7 @@ const GiveawayForm = () => {
             onChange={handleChange}
             placeholder="Ihr Vorname"
             maxLength={80}
+            autoComplete="given-name"
             className={errors.vorname ? "input-error" : ""}
           />
           {errors.vorname && (
@@ -286,6 +413,7 @@ const GiveawayForm = () => {
             onChange={handleChange}
             placeholder="Ihr Nachname"
             maxLength={80}
+            autoComplete="family-name"
             className={errors.nachname ? "input-error" : ""}
           />
           {errors.nachname && (
@@ -301,8 +429,9 @@ const GiveawayForm = () => {
             name="email"
             value={formData.email}
             onChange={handleChange}
-            placeholder="ihre@email.de"
+            placeholder="name@beispiel.at"
             maxLength={120}
+            autoComplete="email"
             className={errors.email ? "input-error" : ""}
           />
           {errors.email && (
@@ -318,10 +447,11 @@ const GiveawayForm = () => {
             name="telefon"
             value={formData.telefon}
             onChange={handleChange}
-            placeholder="+49 123 4567890"
+            placeholder="+43 664 1234567"
             maxLength={30}
             pattern="[0-9+\s-]*"
             inputMode="tel"
+            autoComplete="tel"
           />
         </div>
 
@@ -359,8 +489,18 @@ const GiveawayForm = () => {
             className={errors.zustimmung ? "input-error" : ""}
           />
           <label htmlFor="zustimmung">
-            Ich stimme den <span className="highlight">AGB</span> und dem{" "}
-            <span className="highlight">Datenschutz</span> zu *
+            Ich stimme den{" "}
+            <span className="highlight" onClick={() => openModal("agb")}>
+              AGB
+            </span>{" "}
+            und dem{" "}
+            <span
+              className="highlight"
+              onClick={() => openModal("datenschutz")}
+            >
+              Datenschutz
+            </span>{" "}
+            zu *
           </label>
         </div>
         {errors.zustimmung && (
@@ -373,6 +513,25 @@ const GiveawayForm = () => {
 
         {submitError && <div className="form-error-banner">{submitError}</div>}
       </form>
+
+      {modalContent && (
+        <div className="modal-overlay" onClick={closeModal}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>{modalContent.title}</h3>
+              <button className="close-icon" onClick={closeModal}>
+                &times;
+              </button>
+            </div>
+            <div className="modal-body">{modalContent.text}</div>
+            <div className="modal-footer">
+              <button className="modal-close-button" onClick={closeModal}>
+                Schließen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
