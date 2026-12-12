@@ -1,19 +1,232 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /buses/{busId}/uploads/{uploadId} {
-      allow create: if
-        request.resource.data.uploadedAt is string &&
-        request.resource.data.uploadedAt.size() > 0 &&
-        request.resource.data.teilnehmer is list;
 
-      allow read: if request.auth != null;
+    // ---------------------------------------------------------------
+    // Hilfsfunktionen
+    // ---------------------------------------------------------------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Rollen kommen aus Custom Claims (per Admin-Skript gesetzt)
+    function isStaff() {
+      return signedIn() && request.auth.token.role in ['admin', 'mitarbeiter'];
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.role == 'admin';
+    }
+
+    // Reiseinteressen: IDs müssen exakt zu src/interests.ts passen
+    function validInterests(l) {
+      return l is list
+        && l.size() >= 1 && l.size() <= 7
+        && l.toSet().size() == l.size()
+        && l.hasOnly([
+          'mehrtagesreisen', 'radreisen', 'erlebnisreisen', 'shopping-maerkte',
+          'weihnachten', 'toerggelen', 'kurzfristig'
+        ]);
+    }
+
+    function validPerson(p) {
+      return p is map
+        && p.keys().hasOnly(['vorname', 'nachname', 'email', 'telefon', 'reiseinteressen', 'zustimmung'])
+        && p.keys().hasAll(['vorname', 'nachname', 'email', 'reiseinteressen', 'zustimmung'])
+        && p.vorname is string && p.vorname.size() > 0 && p.vorname.size() <= 80
+        && p.nachname is string && p.nachname.size() > 0 && p.nachname.size() <= 80
+        && p.email is string && p.email.size() <= 120
+        && p.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && validInterests(p.reiseinteressen)
+        && (!('telefon' in p) || p.telefon == null
+            || (p.telefon is string && p.telefon.size() <= 30))
+        && p.zustimmung == true;
+    }
+
+    // Wie validPerson, aber die Zustimmung muss unverändert bleiben.
+    // Alte Einträge (reiseziel) bleiben bearbeitbar, neue nutzen reiseinteressen.
+    function validPersonEdit(p, old) {
+      return p is map
+        && p.keys().hasOnly(['vorname', 'nachname', 'email', 'telefon', 'reiseinteressen', 'reiseziel', 'zustimmung'])
+        && p.keys().hasAll(['vorname', 'nachname', 'email', 'zustimmung'])
+        && p.vorname is string && p.vorname.size() > 0 && p.vorname.size() <= 80
+        && p.nachname is string && p.nachname.size() > 0 && p.nachname.size() <= 80
+        && p.email is string && p.email.size() <= 120
+        && p.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && (('reiseinteressen' in p && validInterests(p.reiseinteressen))
+            || ('reiseziel' in p && p.reiseziel is string
+                && p.reiseziel.size() > 0 && p.reiseziel.size() <= 100))
+        && (!('telefon' in p) || p.telefon == null
+            || (p.telefon is string && p.telefon.size() <= 30))
+        && p.zustimmung == old.zustimmung;
+    }
+
+    function validGiveaway(d) {
+      return d.keys().hasOnly(['name', 'beschreibung', 'preis', 'gewinnerAnzahl', 'start', 'ende', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['name', 'preis', 'gewinnerAnzahl', 'start', 'ende', 'status'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && (!('beschreibung' in d)
+            || (d.beschreibung is string && d.beschreibung.size() <= 500))
+        && d.preis is string && d.preis.size() > 0 && d.preis.size() <= 200
+        && d.gewinnerAnzahl is int && d.gewinnerAnzahl >= 1 && d.gewinnerAnzahl <= 100
+        && d.start is timestamp && d.ende is timestamp && d.ende > d.start
+        && d.status in ['entwurf', 'aktiv', 'beendet'];
+    }
+
+    // ---------------------------------------------------------------
+    // Teilnahmen (Formular legt an, Staff liest, Admin ändert/löscht)
+    // ---------------------------------------------------------------
+    match /buses/{busId}/uploads/{uploadId} {
+      allow create: if busId.matches('^[A-Za-z0-9_-]{1,40}$')
+        && request.resource.data.keys().hasOnly(['teilnehmer', 'uploadedAt', 'giveawayId'])
+        && request.resource.data.uploadedAt == request.time
+        && request.resource.data.giveawayId is string
+        && get(/databases/$(database)/documents/giveaways/$(request.resource.data.giveawayId)).data.status == 'aktiv'
+        && request.time >= get(/databases/$(database)/documents/giveaways/$(request.resource.data.giveawayId)).data.start
+        && request.time <= get(/databases/$(database)/documents/giveaways/$(request.resource.data.giveawayId)).data.ende
+        && request.resource.data.teilnehmer is list
+        && request.resource.data.teilnehmer.size() == 1
+        && validPerson(request.resource.data.teilnehmer[0]);
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['teilnehmer'])
+        && request.resource.data.teilnehmer.size() == 1
+        && validPersonEdit(request.resource.data.teilnehmer[0], resource.data.teilnehmer[0]);
+
+      allow delete: if isAdmin();
+    }
+
+    // Collection-Group-Abfrage: Mitarbeiter und Admins dürfen Uploads lesen
+    match /{path=**}/uploads/{uploadId} {
+      allow read: if isStaff();
+    }
+
+    // Bus-Dokumente (Ordner der Teilnahmen)
+    match /buses/{busId} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------
+    // Eigenes Profil (Foto als kleines JPEG), nur der Nutzer selbst
+    // ---------------------------------------------------------------
+    match /users/{userId}/profile/main {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow write: if signedIn() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['photo', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && (request.resource.data.photo == null
+            || (request.resource.data.photo is string
+                && request.resource.data.photo.size() < 150000
+                && request.resource.data.photo.matches('^data:image/jpeg;base64,.*')));
+    }
+
+    // ---------------------------------------------------------------
+    // Gewinnspiele
+    // ---------------------------------------------------------------
+    match /giveaways/{giveawayId} {
+      allow read: if isStaff();
+      allow get, list: if resource.data.status == 'aktiv';
+      allow create: if isAdmin() && validGiveaway(request.resource.data);
+      allow update: if isAdmin() && validGiveaway(request.resource.data);
+      allow delete: if isAdmin() && resource.data.status == 'entwurf';
+    }
+
+    // ---------------------------------------------------------------
+    // Ziehungen: genau eine pro Gewinnspiel (ID = giveawayId), nie änderbar
+    // ---------------------------------------------------------------
+    match /draws/{drawId} {
+      allow read: if isStaff();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['giveawayId', 'giveawayName', 'drawnAt', 'drawnBy', 'poolSize', 'winners'])
+        && request.resource.data.giveawayId == drawId
+        && request.resource.data.giveawayName is string
+        && request.resource.data.drawnAt == request.time
+        && request.resource.data.drawnBy == request.auth.uid
+        && request.resource.data.poolSize is int
+        && request.resource.data.poolSize >= 1
+        && request.resource.data.winners is list
+        && request.resource.data.winners.size() >= 1
+        && request.resource.data.winners.size() <= request.resource.data.poolSize
+        && exists(/databases/$(database)/documents/giveaways/$(drawId))
+        && get(/databases/$(database)/documents/giveaways/$(drawId)).data.status == 'beendet'
+        && request.resource.data.winners.size() <= get(/databases/$(database)/documents/giveaways/$(drawId)).data.gewinnerAnzahl;
       allow update, delete: if false;
     }
 
-    match /buses/{busId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+    // ---------------------------------------------------------------
+    // Audit-Log: nur Admin, nur anlegen, nie änderbar
+    // ---------------------------------------------------------------
+    match /auditLog/{entryId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['action', 'actorUid', 'actorEmail', 'at', 'count', 'target', 'note'])
+        && request.resource.data.keys().hasAll(['action', 'actorUid', 'actorEmail', 'at'])
+        && request.resource.data.action in [
+          'export_csv', 'export_auskunft', 'delete_upload', 'delete_bulk',
+          'draw', 'giveaway_create', 'giveaway_update', 'settings_update',
+          'upload_edit', 'dup_keep', 'dup_ignore'
+        ]
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail is string
+        && request.resource.data.actorEmail.size() <= 120
+        && request.resource.data.at == request.time
+        && (!('count' in request.resource.data) || request.resource.data.count is int)
+        && (!('target' in request.resource.data)
+            || (request.resource.data.target is string && request.resource.data.target.size() <= 200))
+        && (!('note' in request.resource.data)
+            || (request.resource.data.note is string && request.resource.data.note.size() <= 200));
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // Einstellungen: nur Admin (aktuell nur Löschfrist)
+    // ---------------------------------------------------------------
+    match /settings/{settingId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && settingId == 'retention'
+        && request.resource.data.keys().hasOnly(['months', 'updatedAt'])
+        && request.resource.data.months is int
+        && request.resource.data.months >= 1
+        && request.resource.data.months <= 120
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin() && settingId == 'retention';
+    }
+
+    // ---------------------------------------------------------------
+    // Team: jeder trägt nur sich selbst ein, Admin liest
+    // ---------------------------------------------------------------
+    match /staff/{uid} {
+      allow read: if isAdmin();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'role', 'lastSeen'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == request.auth.token.role
+        && request.resource.data.role in ['admin', 'mitarbeiter']
+        && request.resource.data.lastSeen == request.time;
+      allow delete: if isAdmin();
+    }
+
+    // ---------------------------------------------------------------
+    // Dubletten-Entscheidungen: Admin liest/schreibt, nie ändern
+    // ---------------------------------------------------------------
+    match /dupDecisions/{decisionId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['groupKey', 'decidedBy', 'decidedAt'])
+        && request.resource.data.groupKey is string
+        && request.resource.data.groupKey.size() <= 300
+        && request.resource.data.decidedBy == request.auth.uid
+        && request.resource.data.decidedAt == request.time;
+      allow delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // Alles andere ist gesperrt
+    // ---------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

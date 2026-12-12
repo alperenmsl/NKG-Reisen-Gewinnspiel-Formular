@@ -423,3 +423,58 @@
   width: auto;
   object-fit: contain;
 }
+
+
+/* _______________________________________________________ */
+
+.label-hint {
+  font-weight: 400;
+  opacity: 0.6;
+}
+
+.interest-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.interest-chip {
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.interest-chip:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.interest-chip.active {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+
+.interest-chip:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.interest-chips.chips-error .interest-chip:not(.active) {
+  border-color: #ff6b6b;
+}
+
+.interest-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  opacity: 0.7;
+}

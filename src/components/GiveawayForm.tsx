@@ -3,7 +3,7 @@ import "./GiveawayForm.css";
 import { FaCheck } from "react-icons/fa6";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "../firebase";
-import { DESTINATIONS } from "../destinations";
+import { TRAVEL_INTERESTS, type InterestId } from "../interests";
 import { useActiveGiveaway } from "../useActiveGiveaway";
 
 interface FormData {
@@ -11,7 +11,7 @@ interface FormData {
   nachname: string;
   email: string;
   telefon: string;
-  zielort: string;
+  interests: InterestId[];
   zustimmung: boolean;
 }
 
@@ -21,7 +21,7 @@ const GiveawayForm = () => {
     nachname: "",
     email: "",
     telefon: "",
-    zielort: "",
+    interests: [],
     zustimmung: false,
   });
 
@@ -96,9 +96,9 @@ const GiveawayForm = () => {
                 2. Erhebung und Speicherung personenbezogener Daten
               </strong>
               <br />
-              Wir erheben Ihren Namen, E-Mail-Adresse, Telefonnummer und das
-              Reiseziel. Diese Daten werden ausschließlich für die Durchführung
-              und Abwicklung des Gewinnspiels verwendet.
+              Wir erheben Ihren Namen, E-Mail-Adresse, Telefonnummer und Ihre
+              Reiseinteressen. Diese Daten werden ausschließlich für die
+              Durchführung und Abwicklung des Gewinnspiels verwendet.
             </p>
             <p>
               <strong>3. Rechtsgrundlage</strong>
@@ -144,8 +144,8 @@ const GiveawayForm = () => {
       newErrors.email = "E-Mail ist ungültig";
     }
 
-    if (!formData.zielort.trim()) {
-      newErrors.zielort = "Ziel Ort ist erforderlich";
+    if (formData.interests.length === 0) {
+      newErrors.interests = "Bitte wählen Sie mindestens ein Reiseinteresse";
     }
 
     if (!formData.zustimmung) {
@@ -156,19 +156,13 @@ const GiveawayForm = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ) => {
-    const { name, value, type } = e.target;
-    const checked = "checked" in e.target ? e.target.checked : false;
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value, type, checked } = e.target;
 
     let processedValue = value;
     if (name === "telefon") {
       // Erlaube nur Zahlen, +, Leerzeichen und Bindestriche
       processedValue = value.replace(/[^\d+\s-]/g, "");
-    } else if (name === "zielort") {
-      // KEINE Zahlen erlauben! Nur Buchstaben, Leerzeichen, Bindestriche, Punkte
-      processedValue = value.replace(/[\d]/g, "");
     }
 
     setFormData((prev) => ({
@@ -180,6 +174,22 @@ const GiveawayForm = () => {
       setErrors((prev) => {
         const newErrors = { ...prev };
         delete newErrors[name];
+        return newErrors;
+      });
+    }
+  };
+
+  const toggleInterest = (id: InterestId) => {
+    setFormData((prev) => ({
+      ...prev,
+      interests: prev.interests.includes(id)
+        ? prev.interests.filter((i) => i !== id)
+        : [...prev.interests, id],
+    }));
+    if (errors.interests) {
+      setErrors((prev) => {
+        const newErrors = { ...prev };
+        delete newErrors.interests;
         return newErrors;
       });
     }
@@ -229,7 +239,7 @@ const GiveawayForm = () => {
             // Kleinschreibung: hilft dem Portal beim Erkennen von Dubletten
             email: formData.email.trim().toLowerCase(),
             telefon: formData.telefon.trim(),
-            reiseziel: formData.zielort.trim(),
+            reiseinteressen: formData.interests,
             zustimmung: formData.zustimmung,
           },
         ],
@@ -252,7 +262,7 @@ const GiveawayForm = () => {
       nachname: "",
       email: "",
       telefon: "",
-      zielort: "",
+      interests: [],
       zustimmung: false,
     });
     setErrors({});
@@ -346,6 +356,10 @@ const GiveawayForm = () => {
     month: "2-digit",
     year: "numeric",
   });
+
+  const selectedHints = TRAVEL_INTERESTS.filter(
+    (i) => "hint" in i && formData.interests.includes(i.id),
+  );
 
   return (
     <div className="form-container">
@@ -456,26 +470,37 @@ const GiveawayForm = () => {
         </div>
 
         <div className="form-group">
-          <label htmlFor="zielort">Ziel Ort *</label>
-          <input
-            type="text"
-            id="zielort"
-            name="zielort"
-            list="zielort-list"
-            autoComplete="off"
-            value={formData.zielort}
-            onChange={handleChange}
-            placeholder="Ziel Ort dieser Reise"
-            maxLength={100}
-            className={errors.zielort ? "input-error" : ""}
-          />
-          <datalist id="zielort-list">
-            {DESTINATIONS.map((d) => (
-              <option key={d} value={d} />
-            ))}
-          </datalist>
-          {errors.zielort && (
-            <span className="error-message">{errors.zielort}</span>
+          <label id="interests-label">
+            Reiseinteressen *{" "}
+            <span className="label-hint">(Mehrfachauswahl möglich)</span>
+          </label>
+          <div
+            className={`interest-chips ${errors.interests ? "chips-error" : ""}`}
+            role="group"
+            aria-labelledby="interests-label"
+          >
+            {TRAVEL_INTERESTS.map(({ id, label }) => {
+              const active = formData.interests.includes(id);
+              return (
+                <button
+                  type="button"
+                  key={id}
+                  onClick={() => toggleInterest(id)}
+                  aria-pressed={active}
+                  className={`interest-chip ${active ? "active" : ""}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {selectedHints.map((i) => (
+            <p key={i.id} className="interest-hint">
+              {"hint" in i ? i.hint : ""}
+            </p>
+          ))}
+          {errors.interests && (
+            <span className="error-message">{errors.interests}</span>
           )}
         </div>
 
