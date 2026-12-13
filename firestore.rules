@@ -125,11 +125,12 @@ service cloud.firestore {
     // Gewinnspiele
     // ---------------------------------------------------------------
     match /giveaways/{giveawayId} {
-      allow read: if isStaff();
-      allow get, list: if resource.data.status == 'aktiv';
-      allow create: if isAdmin() && validGiveaway(request.resource.data);
-      allow update: if isAdmin() && validGiveaway(request.resource.data);
-      allow delete: if isAdmin() && resource.data.status == 'entwurf';
+    allow read: if isStaff();
+    allow get, list: if resource.data.status == 'aktiv';
+    allow create: if isAdmin() && validGiveaway(request.resource.data);
+    allow update: if isAdmin() && validGiveaway(request.resource.data)
+    && !exists(/databases/$(database)/documents/draws/$(giveawayId));
+    allow delete: if isAdmin() && resource.data.status == 'entwurf';
     }
 
     // ---------------------------------------------------------------
